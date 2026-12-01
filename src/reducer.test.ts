@@ -61,18 +61,17 @@ test('events from a stale crid are ignored', () => {
 const LIFECYCLE_EVENT = /^[a-z_]+_(start|chunk|end)$/
 
 test('every scenario uses only <block>_start|chunk|end events (plus terminal error)', () => {
-  for (const scenario of ['happy', 'unknown', 'error', 'bake'] as const) {
+  for (const scenario of ['happy', 'unknown', 'error', 'bakery'] as const) {
     for (const { event } of buildScenario(scenario)) {
       assert.ok(LIFECYCLE_EVENT.test(event.type) || event.type === 'error', `${scenario}: one-shot event ${event.type}`)
     }
   }
 })
 
-test('weekend bake: parallel tools resolve out of order, pantry error is non-fatal', () => {
-  const events = buildScenario('bake').map((timed) => timed.event)
+test('bakery: parallel tools resolve out of order, reviews error is non-fatal', () => {
+  const events = buildScenario('bakery').map((timed) => timed.event)
   const endOrder = events.filter((event) => event.type === 'tool_call_end').map((event) => event.call_id)
-  const startOrder = events.filter((event) => event.type === 'tool_call_start').map((event) => event.call_id)
-  assert.notDeepEqual(endOrder, startOrder)
+  assert.deepEqual(endOrder, ['call-2', 'call-3', 'call-1'])
 
   const finalState = replay(events)
   assert.equal(finalState.error, null)
@@ -80,28 +79,35 @@ test('weekend bake: parallel tools resolve out of order, pantry error is non-fat
   assert.deepEqual(finalState.openBlocks, [])
   assert.deepEqual(
     finalState.tools.map((call) => [call.tool, call.status]),
-    [['search_videos', 'ok'], ['search_recipes', 'ok'], ['check_pantry', 'error']],
+    [['fetch_sales', 'ok'], ['fetch_products', 'ok'], ['fetch_reviews', 'error']],
   )
-  assert.match(finalState.answer, /pantry/)
-  assert.deepEqual(finalState.components.map((rendered) => rendered.component), ['VideoList', 'RecipeCard'])
-  assert.equal(finalState.components[1].props.steps.length, 5)
-  assert.equal(finalState.suggestions.length, 3)
+  assert.match(finalState.answer, /Reviews did not load/)
 })
 
-test('weekend bake: two components and the answer are open at the same time', () => {
-  const events = buildScenario('bake').map((timed) => timed.event)
-  let state = initialState
-  let sawAllOpen = false
-  for (const event of events) {
-    state = reduceEvent(state, event)
-    const open = state.openBlocks
-    if (open.includes('answer') && open.includes('component:block_1') && open.includes('component:block_2')) sawAllOpen = true
-  }
-  assert.ok(sawAllOpen)
-  const firstAnswerChunk = events.findIndex((event) => event.type === 'answer_chunk')
-  const lastAnswerChunk = events.findLastIndex((event) => event.type === 'answer_chunk')
-  const componentChunkIndexes = events.flatMap((event, index) => (event.type === 'component_chunk' ? [index] : []))
-  assert.ok(componentChunkIndexes.some((index) => index > firstAnswerChunk && index < lastAnswerChunk))
+test('bakery: streamed dashboard state equals the component_end props', () => {
+  const events = buildScenario('bakery').map((timed) => timed.event)
+  const endEvent = events.find((event) => event.type === 'component_end')!
+  const beforeEnd = replay(events.slice(0, events.indexOf(endEvent)))
+  assert.deepEqual(beforeEnd.components[0].props, endEvent.props)
+  const finalState = replay(events)
+  assert.equal(finalState.components[0].component, 'SalesDashboard')
+  assert.deepEqual(finalState.components[0].props, endEvent.props)
+  assert.equal(finalState.components[0].done, true)
+})
+
+test('component_chunk on one nested slot leaves sibling slots and tiles untouched', () => {
+  const trend = { component: 'LineChart', props: { x: 'week', y: 'revenue', data: [{ week: 'W1', revenue: 3900 }] } }
+  const top = { component: 'BarChart', props: { x: 'product', y: 'units', data: [] } }
+  const streamed = replay([
+    { type: 'response_start', crid: 'r1' },
+    { type: 'component_start', crid: 'r1', block_id: 'b1', component: 'SalesDashboard', props: { title: 'November', kpis: [{ label: 'Orders' }], slots: { trend, top } } },
+    { type: 'component_chunk', crid: 'r1', block_id: 'b1', delta: { slots: { top: { props: { data: [{ product: 'Croissant', units: 820 }] } } } } },
+  ])
+  assert.deepEqual(streamed.components[0].props, {
+    title: 'November',
+    kpis: [{ label: 'Orders' }],
+    slots: { trend, top: { component: 'BarChart', props: { x: 'product', y: 'units', data: [{ product: 'Croissant', units: 820 }] } } },
+  })
 })
 
 test('tool results land on their call_id regardless of arrival order', () => {

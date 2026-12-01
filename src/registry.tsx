@@ -21,19 +21,6 @@ function VideoList({ videos = [] }: { videos?: Video[] }) {
   )
 }
 
-function RecipeCard({ title, steps = [] }: { title?: string; steps?: string[] }) {
-  return (
-    <div className="recipe-card">
-      <strong>{title}</strong>
-      <ol>
-        {steps.map((step) => (
-          <li key={step}>{step}</li>
-        ))}
-      </ol>
-    </div>
-  )
-}
-
 type ChartProps = { data?: Record<string, string | number>[]; x: string; y: string }
 
 function LineChart({ data = [], x, y }: ChartProps) {
@@ -63,7 +50,29 @@ function BarChart({ data = [], x, y }: ChartProps) {
   )
 }
 
-export const componentRegistry: Record<string, ComponentType<any>> = { VideoList, RecipeCard, LineChart, BarChart }
+type Slot = { component: string; props: Record<string, unknown> }
+type Kpi = { label: string; value: string; change: string }
+
+export function Block({ component, props }: Slot) {
+  const Renderer = componentRegistry[component]
+  return Renderer ? <Renderer {...props} /> : <UnknownComponent name={component} />
+}
+
+function SalesDashboard({ title, kpis = [], slots = {} }: { title?: string; kpis?: Kpi[]; slots?: Record<string, Slot> }) {
+  return (
+    <section className="dashboard">
+      <h3>{title}</h3>
+      <div className="kpi-row">
+        {kpis.map((kpi) => (
+          <div key={kpi.label} className="kpi"><small>{kpi.label}</small><strong>{kpi.value}</strong><span>{kpi.change}</span></div>
+        ))}
+      </div>
+      {Object.entries(slots).map(([slotId, slot]) => <Block key={slotId} {...slot} />)}
+    </section>
+  )
+}
+
+export const componentRegistry: Record<string, ComponentType<any>> = { VideoList, SalesDashboard, LineChart, BarChart }
 
 export function UnknownComponent({ name }: { name: string }) {
   return (
