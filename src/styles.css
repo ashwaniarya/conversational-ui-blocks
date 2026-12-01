@@ -50,8 +50,6 @@ details summary { color: var(--muted); cursor: pointer; font-size: 13px; }
 .dot.tool-ok { background: #2e9e5b; animation: none; }
 .dot.tool-error { background: var(--bad); animation: none; }
 .tool-result.tool-error { color: var(--bad); }
-.recipe-card { padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
-.recipe-card ol { margin: 6px 0 0; padding-left: 20px; font-size: 14px; }
 .answer { margin: 0; }
 .caret { display: inline-block; width: 7px; height: 1em; background: var(--text); margin-left: 2px; vertical-align: text-bottom; animation: pulse 0.8s infinite; }
 @keyframes pulse { 50% { opacity: 0.3; } }
@@ -61,6 +59,11 @@ details summary { color: var(--muted); cursor: pointer; font-size: 13px; }
 .video-thumb { flex: none; width: 56px; height: 36px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; }
 .video-meta { display: flex; flex-direction: column; min-width: 0; }
 .video-meta small { color: var(--muted); }
+.dashboard { display: flex; flex-direction: column; gap: 10px; }
+.dashboard h3 { margin: 0; font-size: 15px; }
+.kpi-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.kpi { flex: 1; min-width: 110px; display: flex; flex-direction: column; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.kpi small, .kpi span { color: var(--muted); font-size: 12px; }
 .unknown-component { padding: 10px; border: 1px dashed var(--line); border-radius: 10px; color: var(--muted); font-size: 13px; }
 
 .error { padding: 8px 10px; border-radius: 8px; background: var(--bad-soft); color: var(--bad); font-size: 13px; }

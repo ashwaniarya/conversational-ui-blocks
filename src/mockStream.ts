@@ -1,13 +1,13 @@
 import type { StreamEvent } from './reducer.ts'
 
-export type Scenario = 'happy' | 'unknown' | 'error' | 'bake'
+export type Scenario = 'happy' | 'unknown' | 'error' | 'bakery'
 export type TimedEvent = { delayMs: number; event: StreamEvent }
 
 export const userPrompts: Record<Scenario, string> = {
   happy: 'Find me beginner sourdough videos',
   unknown: 'Find me beginner sourdough videos',
   error: 'Find me beginner sourdough videos',
-  bake: 'Plan my weekend bake',
+  bakery: 'How did the bakery do this month?',
 }
 
 const videos = [
@@ -18,19 +18,31 @@ const videos = [
 
 const answerText = 'I found three short videos that cover starter, shaping and the most common mistakes. Start with the first one.'
 
-const recipe = {
-  title: 'Weekend country loaf',
-  steps: [
-    'Fri 9pm: feed the starter',
-    'Sat 9am: mix flour, water and levain',
-    'Sat 10am-2pm: four sets of folds',
-    'Sat 3pm: shape, then cold-proof overnight',
-    'Sun 9am: bake 45 min in a Dutch oven',
-  ],
-}
+const kpis = [
+  { label: 'Revenue', value: '$18,400', change: '+12%' },
+  { label: 'Orders', value: '1,240', change: '+8%' },
+]
+const weeklyRevenue = [
+  { week: 'W1', revenue: 3900 },
+  { week: 'W2', revenue: 4300 },
+  { week: 'W3', revenue: 4700 },
+  { week: 'W4', revenue: 5500 },
+]
+const topProducts = [
+  { product: 'Croissant', units: 820 },
+  { product: 'Sourdough', units: 610 },
+  { product: 'Cinnamon roll', units: 450 },
+]
+const bakeryAnswerParts = ['Revenue is up 12% on October. ', 'Week 4 was the best week, and croissants led. ', 'Reviews did not load, so I left feedback out.']
 
-const bakeAnswerText =
-  'Here is a two-day plan built around one country loaf, with videos for the tricky steps. I could not check your pantry, so confirm you have bread flour and salt before Friday.'
+const dashboardProps = (trendData: object[], topData: object[], kpiTiles: object[]) => ({
+  title: 'November',
+  kpis: kpiTiles,
+  slots: {
+    trend: { component: 'LineChart', props: { x: 'week', y: 'revenue', data: trendData } },
+    top: { component: 'BarChart', props: { x: 'product', y: 'units', data: topData } },
+  },
+})
 
 const wordChunks = (text: string) => text.match(/\S+\s*/g) ?? []
 
@@ -46,50 +58,37 @@ function factoryFor(crid: string): EventFactory {
   return (delayMs, type, fields = {}) => ({ delayMs, event: { type, crid, ...fields } })
 }
 
-function buildBakeScenario(at: EventFactory): TimedEvent[] {
-  const answerChunks = wordChunks(bakeAnswerText)
-  const streamedBody: TimedEvent[] = []
-  // weave answer words, recipe steps and the video list so several blocks are open at the same time
-  answerChunks.forEach((chunk, index) => {
-    streamedBody.push(at(60, 'answer_chunk', { content: chunk }))
-    if (index % 5 === 2) {
-      const stepCount = Math.floor(index / 5) + 1
-      if (stepCount <= recipe.steps.length) {
-        streamedBody.push(at(80, 'component_chunk', { block_id: 'block_2', delta: { steps: recipe.steps.slice(0, stepCount) } }))
-      }
-    }
-    if (index === 4) streamedBody.push(at(80, 'component_chunk', { block_id: 'block_1', delta: { videos: videos.slice(0, 2) } }))
-    if (index === 12) streamedBody.push(at(80, 'component_chunk', { block_id: 'block_1', delta: { videos } }))
-  })
+function buildBakeryScenario(at: EventFactory): TimedEvent[] {
+  const answerChunk = (index: number) => at(250, 'answer_chunk', { content: bakeryAnswerParts[index], contentType: 'str' })
+  const slotPatch = (slotId: string, data: object[]) => at(300, 'component_chunk', { block_id: 'block_1', delta: { slots: { [slotId]: { props: { data } } } } })
   return [
     at(0, 'response_start'),
-    at(150, 'processing_start'),
-    at(100, 'thinking_start'),
-    at(300, 'thinking_chunk', { content: 'A weekend bake needs a recipe, a schedule and help with hard steps.' }),
-    at(400, 'thinking_chunk', { content: 'Search videos and recipes in parallel, and check the pantry.' }),
-    at(100, 'thinking_end'),
-    at(150, 'tool_call_start', { call_id: 'call_videos', tool: 'search_videos' }),
-    at(50, 'tool_call_start', { call_id: 'call_recipes', tool: 'search_recipes' }),
-    at(50, 'tool_call_start', { call_id: 'call_pantry', tool: 'check_pantry' }),
-    at(500, 'tool_call_end', { call_id: 'call_recipes', status: 'ok', content: '1 recipe found' }),
-    at(400, 'tool_call_end', { call_id: 'call_pantry', status: 'error', content: 'pantry service unavailable' }),
-    at(400, 'tool_call_end', { call_id: 'call_videos', status: 'ok', content: '3 videos found' }),
-    at(200, 'processing_end'),
+    at(150, 'processing_start', { query: userPrompts.bakery }),
+    at(200, 'tool_call_start', { call_id: 'call-1', tool: 'fetch_sales' }),
+    at(50, 'tool_call_start', { call_id: 'call-2', tool: 'fetch_products' }),
+    at(50, 'tool_call_start', { call_id: 'call-3', tool: 'fetch_reviews' }),
+    at(500, 'tool_call_end', { call_id: 'call-2', status: 'ok', content: '12 products', contentType: 'str' }),
+    at(400, 'tool_call_end', { call_id: 'call-3', status: 'error', content: 'reviews timed out', contentType: 'str' }),
+    at(400, 'tool_call_end', { call_id: 'call-1', status: 'ok', content: '30 days of sales', contentType: 'str' }),
+    at(200, 'processing_end', { status: 'success' }),
     at(150, 'answer_start'),
-    at(50, 'component_start', { block_id: 'block_1', component: 'VideoList', props: { videos: [] } }),
-    at(50, 'component_start', { block_id: 'block_2', component: 'RecipeCard', props: { title: recipe.title, steps: [] } }),
-    ...streamedBody,
-    at(100, 'answer_end', { full_answer: bakeAnswerText }),
-    at(100, 'component_end', { block_id: 'block_1', props: { videos } }),
-    at(100, 'component_end', { block_id: 'block_2', props: recipe }),
-    ...suggestionEvents(at, ['Make it a rye loaf', 'Scale it to two loaves', 'What if my starter is slow?']),
-    at(100, 'response_end'),
+    at(100, 'component_start', { block_id: 'block_1', component: 'SalesDashboard', props: dashboardProps([], [], []) }),
+    answerChunk(0),
+    at(300, 'component_chunk', { block_id: 'block_1', delta: { kpis } }),
+    slotPatch('trend', weeklyRevenue.slice(0, 2)),
+    answerChunk(1),
+    slotPatch('trend', weeklyRevenue),
+    slotPatch('top', topProducts),
+    answerChunk(2),
+    at(200, 'answer_end', { full_answer: bakeryAnswerParts.join(''), tools_used: ['fetch_sales', 'fetch_products'] }),
+    at(100, 'component_end', { block_id: 'block_1', props: dashboardProps(weeklyRevenue, topProducts, kpis) }),
+    at(100, 'response_end', { status: 'success' }),
   ]
 }
 
 export function buildScenario(scenario: Scenario): TimedEvent[] {
+  if (scenario === 'bakery') return buildBakeryScenario(factoryFor('789'))
   const at = factoryFor(`r_${scenario}`)
-  if (scenario === 'bake') return buildBakeScenario(at)
   const answerChunks = wordChunks(answerText)
 
   const beforeComponent: TimedEvent[] = [

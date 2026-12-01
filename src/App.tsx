@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
 import { initialState, reduceEvent, type StreamEvent } from './reducer.ts'
 import { buildScenario, userPrompts, type Scenario } from './mockStream.ts'
-import { componentRegistry, UnknownComponent } from './registry.tsx'
+import { Block } from './registry.tsx'
 
 const SPEEDS = [1, 3]
 
@@ -48,7 +48,7 @@ export function App() {
           <option value="happy">Happy path</option>
           <option value="unknown">Unknown component</option>
           <option value="error">Error mid-stream</option>
-          <option value="bake">Plan my weekend bake</option>
+          <option value="bakery">How did the bakery do this month?</option>
         </select>
         <button onClick={() => setRunId((id) => id + 1)}>Replay</button>
         <button onClick={() => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length])} aria-label="Playback speed">
@@ -86,14 +86,11 @@ export function App() {
               </p>
             )}
 
-            {state.components.map((rendered) => {
-              const Renderer = componentRegistry[rendered.component]
-              return (
-                <div key={rendered.block_id} className="component-block">
-                  {Renderer ? <Renderer {...rendered.props} /> : <UnknownComponent name={rendered.component} />}
-                </div>
-              )
-            })}
+            {state.components.map((rendered) => (
+              <div key={rendered.block_id} className="component-block">
+                <Block component={rendered.component} props={rendered.props} />
+              </div>
+            ))}
 
             {state.error && (
               <div className="error" role="alert">
