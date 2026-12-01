@@ -31,7 +31,7 @@ function LineChart({ data = [], x, y }: ChartProps) {
         <YAxis />
         <Tooltip />
         {/* data is replaced on every chunk; animation would replay from zero each time */}
-        <Line dataKey={y} isAnimationActive={false} />
+        <Line dataKey={y} stroke="#378ADD" isAnimationActive={false} />
       </RechartsLine>
     </ResponsiveContainer>
   )
@@ -44,7 +44,7 @@ function BarChart({ data = [], x, y }: ChartProps) {
         <XAxis dataKey={x} />
         <YAxis />
         <Tooltip />
-        <Bar dataKey={y} isAnimationActive={false} />
+        <Bar dataKey={y} fill="#1D9E75" isAnimationActive={false} />
       </RechartsBar>
     </ResponsiveContainer>
   )
