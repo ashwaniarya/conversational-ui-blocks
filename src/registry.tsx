@@ -20,7 +20,20 @@ function VideoList({ videos = [] }: { videos?: Video[] }) {
   )
 }
 
-export const componentRegistry: Record<string, ComponentType<any>> = { VideoList }
+function RecipeCard({ title, steps = [] }: { title?: string; steps?: string[] }) {
+  return (
+    <div className="recipe-card">
+      <strong>{title}</strong>
+      <ol>
+        {steps.map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ol>
+    </div>
+  )
+}
+
+export const componentRegistry: Record<string, ComponentType<any>> = { VideoList, RecipeCard }
 
 export function UnknownComponent({ name }: { name: string }) {
   return (

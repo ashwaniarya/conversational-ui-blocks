@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { initialState, reduceEvent, splitEventType, type StreamEvent } from './reducer.ts'
+import { applyMergePatch, initialState, reduceEvent, splitEventType, type StreamEvent } from './reducer.ts'
 import { buildScenario } from './mockStream.ts'
 
 const replay = (events: StreamEvent[]) => events.reduce(reduceEvent, initialState)
@@ -9,8 +9,8 @@ test('splitEventType parses <block>_<phase> and leaves payload events whole', ()
   assert.deepEqual(splitEventType('tool_call_start'), { block: 'tool_call', phase: 'start' })
   assert.deepEqual(splitEventType('component_end'), { block: 'component', phase: 'end' })
   assert.deepEqual(splitEventType('answer_chunk'), { block: 'answer', phase: 'chunk' })
-  assert.deepEqual(splitEventType('tool_call'), { block: 'tool_call', phase: null })
-  assert.deepEqual(splitEventType('suggestions'), { block: 'suggestions', phase: null })
+  assert.deepEqual(splitEventType('suggestions_chunk'), { block: 'suggestions', phase: 'chunk' })
+  assert.deepEqual(splitEventType('error'), { block: 'error', phase: null })
 })
 
 test('full happy-path stream produces every block and closes them all', () => {
@@ -19,7 +19,7 @@ test('full happy-path stream produces every block and closes them all', () => {
   assert.equal(finalState.error, null)
   assert.deepEqual(finalState.openBlocks, [])
   assert.equal(finalState.thinking.length, 2)
-  assert.equal(finalState.tools[0].done, true)
+  assert.equal(finalState.tools[0].status, 'ok')
   assert.ok(finalState.answer.length > 0)
   assert.equal(finalState.components.length, 1)
   assert.equal(finalState.components[0].component, 'VideoList')
@@ -56,4 +56,97 @@ test('unknown component still lands in state for the fallback to render', () => 
 test('events from a stale crid are ignored', () => {
   const started = replay([{ type: 'response_start', crid: 'r2' }])
   assert.equal(reduceEvent(started, { type: 'answer_chunk', crid: 'r1', content: 'stale' }).answer, '')
+})
+
+const LIFECYCLE_EVENT = /^[a-z_]+_(start|chunk|end)$/
+
+test('every scenario uses only <block>_start|chunk|end events (plus terminal error)', () => {
+  for (const scenario of ['happy', 'unknown', 'error', 'bake'] as const) {
+    for (const { event } of buildScenario(scenario)) {
+      assert.ok(LIFECYCLE_EVENT.test(event.type) || event.type === 'error', `${scenario}: one-shot event ${event.type}`)
+    }
+  }
+})
+
+test('weekend bake: parallel tools resolve out of order, pantry error is non-fatal', () => {
+  const events = buildScenario('bake').map((timed) => timed.event)
+  const endOrder = events.filter((event) => event.type === 'tool_call_end').map((event) => event.call_id)
+  const startOrder = events.filter((event) => event.type === 'tool_call_start').map((event) => event.call_id)
+  assert.notDeepEqual(endOrder, startOrder)
+
+  const finalState = replay(events)
+  assert.equal(finalState.error, null)
+  assert.equal(finalState.finished, true)
+  assert.deepEqual(finalState.openBlocks, [])
+  assert.deepEqual(
+    finalState.tools.map((call) => [call.tool, call.status]),
+    [['search_videos', 'ok'], ['search_recipes', 'ok'], ['check_pantry', 'error']],
+  )
+  assert.match(finalState.answer, /pantry/)
+  assert.deepEqual(finalState.components.map((rendered) => rendered.component), ['VideoList', 'RecipeCard'])
+  assert.equal(finalState.components[1].props.steps.length, 5)
+  assert.equal(finalState.suggestions.length, 3)
+})
+
+test('weekend bake: two components and the answer are open at the same time', () => {
+  const events = buildScenario('bake').map((timed) => timed.event)
+  let state = initialState
+  let sawAllOpen = false
+  for (const event of events) {
+    state = reduceEvent(state, event)
+    const open = state.openBlocks
+    if (open.includes('answer') && open.includes('component:block_1') && open.includes('component:block_2')) sawAllOpen = true
+  }
+  assert.ok(sawAllOpen)
+  const firstAnswerChunk = events.findIndex((event) => event.type === 'answer_chunk')
+  const lastAnswerChunk = events.findLastIndex((event) => event.type === 'answer_chunk')
+  const componentChunkIndexes = events.flatMap((event, index) => (event.type === 'component_chunk' ? [index] : []))
+  assert.ok(componentChunkIndexes.some((index) => index > firstAnswerChunk && index < lastAnswerChunk))
+})
+
+test('tool results land on their call_id regardless of arrival order', () => {
+  const finalState = replay([
+    { type: 'response_start', crid: 'r1' },
+    { type: 'tool_call_start', crid: 'r1', call_id: 'a', tool: 'first' },
+    { type: 'tool_call_start', crid: 'r1', call_id: 'b', tool: 'second' },
+    { type: 'tool_call_end', crid: 'r1', call_id: 'b', status: 'error', content: 'boom' },
+  ])
+  assert.deepEqual(finalState.openBlocks, ['response', 'tool_call:a'])
+  assert.deepEqual(
+    finalState.tools.map((call) => [call.call_id, call.status, call.result]),
+    [['a', 'running', undefined], ['b', 'error', 'boom']],
+  )
+})
+
+test('applyMergePatch follows RFC 7396', () => {
+  assert.deepEqual(applyMergePatch({ a: 1, b: { c: 2, d: 3 } }, { b: { c: 9, d: null }, e: 4 }), { a: 1, b: { c: 9 }, e: 4 })
+  assert.deepEqual(applyMergePatch({ steps: ['x', 'y'] }, { steps: ['z'] }), { steps: ['z'] })
+  assert.deepEqual(applyMergePatch({ a: 1 }, 'scalar'), 'scalar')
+})
+
+test('component_chunk merge-patches props, component_end props override', () => {
+  const streamed = replay([
+    { type: 'response_start', crid: 'r1' },
+    { type: 'component_start', crid: 'r1', block_id: 'b1', component: 'RecipeCard', props: { title: 'Loaf', steps: [] } },
+    { type: 'component_chunk', crid: 'r1', block_id: 'b1', delta: { steps: ['mix'] } },
+    { type: 'component_chunk', crid: 'r1', block_id: 'b1', delta: { steps: ['mix', 'fold'], note: 'warm' } },
+  ])
+  assert.deepEqual(streamed.components[0].props, { title: 'Loaf', steps: ['mix', 'fold'], note: 'warm' })
+  const ended = reduceEvent(streamed, { type: 'component_end', crid: 'r1', block_id: 'b1', props: { title: 'Loaf', steps: ['final'] } })
+  assert.deepEqual(ended.components[0].props, { title: 'Loaf', steps: ['final'] })
+  assert.equal(ended.components[0].done, true)
+})
+
+test('suggestions build from chunks, suggestions_end list is authoritative', () => {
+  const streamed = replay([
+    { type: 'response_start', crid: 'r1' },
+    { type: 'suggestions_start', crid: 'r1', block_id: 's1' },
+    { type: 'suggestions_chunk', crid: 'r1', block_id: 's1', content: 'One?' },
+    { type: 'suggestions_chunk', crid: 'r1', block_id: 's1', content: 'Tow?' },
+  ])
+  assert.deepEqual(streamed.suggestions, ['One?', 'Tow?'])
+  assert.deepEqual(streamed.openBlocks, ['response', 'suggestions:s1'])
+  const ended = reduceEvent(streamed, { type: 'suggestions_end', crid: 'r1', block_id: 's1', questions: ['One?', 'Two?'] })
+  assert.deepEqual(ended.suggestions, ['One?', 'Two?'])
+  assert.deepEqual(ended.openBlocks, ['response'])
 })
