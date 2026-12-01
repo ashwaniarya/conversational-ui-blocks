@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react'
+import { LineChart as RechartsLine, BarChart as RechartsBar, Line, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
 
 type Video = { title: string; channel: string; duration: string }
 
@@ -33,7 +34,36 @@ function RecipeCard({ title, steps = [] }: { title?: string; steps?: string[] })
   )
 }
 
-export const componentRegistry: Record<string, ComponentType<any>> = { VideoList, RecipeCard }
+type ChartProps = { data?: Record<string, string | number>[]; x: string; y: string }
+
+function LineChart({ data = [], x, y }: ChartProps) {
+  return (
+    <ResponsiveContainer width="100%" height={180}>
+      <RechartsLine data={data}>
+        <XAxis dataKey={x} />
+        <YAxis />
+        <Tooltip />
+        {/* data is replaced on every chunk; animation would replay from zero each time */}
+        <Line dataKey={y} isAnimationActive={false} />
+      </RechartsLine>
+    </ResponsiveContainer>
+  )
+}
+
+function BarChart({ data = [], x, y }: ChartProps) {
+  return (
+    <ResponsiveContainer width="100%" height={180}>
+      <RechartsBar data={data}>
+        <XAxis dataKey={x} />
+        <YAxis />
+        <Tooltip />
+        <Bar dataKey={y} isAnimationActive={false} />
+      </RechartsBar>
+    </ResponsiveContainer>
+  )
+}
+
+export const componentRegistry: Record<string, ComponentType<any>> = { VideoList, RecipeCard, LineChart, BarChart }
 
 export function UnknownComponent({ name }: { name: string }) {
   return (

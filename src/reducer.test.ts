@@ -137,6 +137,21 @@ test('component_chunk merge-patches props, component_end props override', () => 
   assert.equal(ended.components[0].done, true)
 })
 
+test('component_chunk grows a nested chart data array by resending it whole', () => {
+  const trend = { component: 'LineChart', props: { x: 'week', y: 'revenue', data: [] } }
+  const streamed = replay([
+    { type: 'response_start', crid: 'r1' },
+    { type: 'component_start', crid: 'r1', block_id: 'b1', component: 'SalesDashboard', props: { title: 'November', slots: { trend } } },
+    { type: 'component_chunk', crid: 'r1', block_id: 'b1', delta: { slots: { trend: { props: { data: [{ week: 'W1', revenue: 3900 }] } } } } },
+    { type: 'component_chunk', crid: 'r1', block_id: 'b1', delta: { slots: { trend: { props: { data: [{ week: 'W1', revenue: 3900 }, { week: 'W2', revenue: 4300 }] } } } } },
+  ])
+  assert.deepEqual(streamed.components[0].props.slots.trend, {
+    component: 'LineChart',
+    props: { x: 'week', y: 'revenue', data: [{ week: 'W1', revenue: 3900 }, { week: 'W2', revenue: 4300 }] },
+  })
+  assert.equal(streamed.components[0].props.title, 'November')
+})
+
 test('suggestions build from chunks, suggestions_end list is authoritative', () => {
   const streamed = replay([
     { type: 'response_start', crid: 'r1' },
