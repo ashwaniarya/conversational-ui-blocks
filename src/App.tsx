@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
 import { initialState, reduceEvent, type StreamEvent } from './reducer.ts'
-import { buildScenario, type Scenario } from './mockStream.ts'
+import { buildScenario, userPrompts, type Scenario } from './mockStream.ts'
 import { componentRegistry, UnknownComponent } from './registry.tsx'
 
 const SPEEDS = [1, 3]
@@ -48,6 +48,7 @@ export function App() {
           <option value="happy">Happy path</option>
           <option value="unknown">Unknown component</option>
           <option value="error">Error mid-stream</option>
+          <option value="bake">Plan my weekend bake</option>
         </select>
         <button onClick={() => setRunId((id) => id + 1)}>Replay</button>
         <button onClick={() => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length])} aria-label="Playback speed">
@@ -57,7 +58,7 @@ export function App() {
 
       <div className="panes">
         <section className="chat" aria-label="Rendered response">
-          <div className="bubble user">Find me beginner sourdough videos</div>
+          <div className="bubble user">{userPrompts[scenario]}</div>
           <div className="bubble assistant">
             {state.thinking.length > 0 && (
               <details open={isThinking}>
@@ -72,9 +73,9 @@ export function App() {
 
             {state.tools.map((call) => (
               <div key={call.call_id} className="tool-row">
-                <span className={call.done ? 'dot done' : 'dot'} aria-hidden="true" />
+                <span className={`dot tool-${call.status}`} aria-hidden="true" />
                 <code>{call.tool}</code>
-                <span className="tool-result">{call.done ? call.result : 'running...'}</span>
+                <span className={`tool-result tool-${call.status}`}>{call.status === 'running' ? 'running...' : call.result}</span>
               </div>
             ))}
 

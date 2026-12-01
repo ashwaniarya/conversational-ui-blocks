@@ -1,6 +1,7 @@
 export type StreamEvent = { type: string; crid: string; [field: string]: any }
 
-export type ToolCall = { call_id: string; tool: string; result?: string; done: boolean }
+export type ToolStatus = 'running' | 'ok' | 'error'
+export type ToolCall = { call_id: string; tool: string; status: ToolStatus; result?: string }
 export type RenderedComponent = { block_id: string; component: string; props: Record<string, any>; done: boolean }
 
 export type ResponseState = {
@@ -27,6 +28,20 @@ export const initialState: ResponseState = {
   finished: false,
 }
 
+const isPlainObject = (value: unknown): value is Record<string, any> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+// RFC 7396: objects merge recursively, null deletes a key, arrays and scalars replace
+export function applyMergePatch(target: any, patch: any): any {
+  if (!isPlainObject(patch)) return patch
+  const merged: Record<string, any> = isPlainObject(target) ? { ...target } : {}
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === null) delete merged[key]
+    else merged[key] = applyMergePatch(merged[key], value)
+  }
+  return merged
+}
+
 const LIFECYCLE_PHASES = ['start', 'chunk', 'end']
 
 export function splitEventType(type: string): { block: string; phase: string | null } {
@@ -42,21 +57,27 @@ export function reduceEvent(state: ResponseState, event: StreamEvent): ResponseS
   if (state.crid !== null && event.crid !== state.crid) return state
 
   const { block, phase } = splitEventType(event.type)
-  // a component is one more block; block_id keeps two components of the same kind apart
-  const blockKey = block === 'component' ? `component:${event.block_id}` : block
+  // block_id / call_id keep parallel instances of the same block kind apart
+  const instanceId = event.block_id ?? event.call_id
+  const blockKey = instanceId ? `${block}:${instanceId}` : block
   let next = state
   if (phase === 'start') next = { ...state, openBlocks: [...state.openBlocks, blockKey] }
   if (phase === 'end') next = { ...state, openBlocks: state.openBlocks.filter((openKey) => openKey !== blockKey) }
 
+  const updateComponent = (update: (rendered: RenderedComponent) => RenderedComponent) =>
+    next.components.map((rendered) => (rendered.block_id === event.block_id ? update(rendered) : rendered))
+
   switch (event.type) {
-    case 'thinking':
+    case 'thinking_chunk':
       return { ...next, thinking: [...next.thinking, event.content] }
-    case 'tool_call':
-      return { ...next, tools: [...next.tools, { call_id: event.call_id, tool: event.tool, done: false }] }
-    case 'tool_result':
+    case 'tool_call_start':
+      return { ...next, tools: [...next.tools, { call_id: event.call_id, tool: event.tool, status: 'running' }] }
+    case 'tool_call_end':
       return {
         ...next,
-        tools: next.tools.map((call) => (call.call_id === event.call_id ? { ...call, result: event.content, done: true } : call)),
+        tools: next.tools.map((call) =>
+          call.call_id === event.call_id ? { ...call, status: event.status === 'error' ? 'error' : 'ok', result: event.content } : call,
+        ),
       }
     case 'answer_chunk':
       return { ...next, answer: next.answer + event.content }
@@ -67,13 +88,19 @@ export function reduceEvent(state: ResponseState, event: StreamEvent): ResponseS
         ...next,
         components: [...next.components, { block_id: event.block_id, component: event.component, props: event.props ?? {}, done: false }],
       }
+    case 'component_chunk':
+      return { ...next, components: updateComponent((rendered) => ({ ...rendered, props: applyMergePatch(rendered.props, event.delta) })) }
     case 'component_end':
       return {
         ...next,
-        components: next.components.map((rendered) => (rendered.block_id === event.block_id ? { ...rendered, done: true } : rendered)),
+        components: updateComponent((rendered) => ({ ...rendered, props: event.props ?? rendered.props, done: true })),
       }
-    case 'suggestions':
-      return { ...next, suggestions: event.questions ?? [] }
+    case 'suggestions_start':
+      return { ...next, suggestions: [] }
+    case 'suggestions_chunk':
+      return { ...next, suggestions: [...next.suggestions, event.content] }
+    case 'suggestions_end':
+      return { ...next, suggestions: event.questions ?? next.suggestions }
     case 'error':
       return { ...next, error: event.message ?? 'Something went wrong', openBlocks: [], finished: true }
     case 'response_end':
